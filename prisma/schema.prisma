@@ -83,6 +83,8 @@ model Sede {
   ciudad       String
   zona         String
   direccion    String
+  horaApertura String   @default("07:00") 
+  horaCierre   String   @default("19:00") 
   latitud      Float?
   longitud     Float?
   activa       Boolean          @default(true)
