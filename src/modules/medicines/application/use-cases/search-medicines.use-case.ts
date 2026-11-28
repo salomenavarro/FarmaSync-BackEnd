@@ -1,4 +1,4 @@
-﻿import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from 'src/shared/database/prisma.service';
 import { InventoryRules } from '../../domain/entities/inventory-status.entity';
 import { CreateMedicineDto } from '../../presentation/http/dto/create-medicine.dto';
@@ -147,6 +147,8 @@ export class SearchMedicinesUseCase {
                 ciudad: true,
                 zona: true,
                 direccion: true,
+                horaApertura: true,
+                horaCierre: true,
                 latitud: true,
                 longitud: true,
               },
@@ -172,6 +174,8 @@ export class SearchMedicinesUseCase {
                 ciudad: true,
                 zona: true,
                 direccion: true,
+                horaApertura: true,
+                horaCierre: true,
                 latitud: true,
                 longitud: true,
               },
