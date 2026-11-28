@@ -1,8 +1,20 @@
 import { BadRequestException } from '@nestjs/common';
+import {
+  crearFechaColombia,
+  esFestivoColombia,
+  formatearHoraColombia,
+  horaAMinutos,
+  obtenerPartesColombia,
+} from 'src/shared/utils/colombia-time.util';
+
+export interface HorarioSede {
+  nombre: string;
+  horaApertura: string;
+  horaCierre: string;
+}
 
 export class ReservationRules {
   static readonly MAX_RESERVAS_ACTIVAS = 5;
-  static readonly MAX_DIAS_HABILES = 5;
   static readonly HORAS_PRORROGA = 24;
   static readonly HORAS_MINIMAS_CANCELACION = 1;
 
@@ -30,47 +42,55 @@ export class ReservationRules {
     });
   }
 
-  static calcularFechaMaxima5DiasHabiles(desde: Date = new Date()): Date {
-    const fecha = new Date(desde);
-    let diasHabilesSumados = 0;
-
-    while (diasHabilesSumados < this.MAX_DIAS_HABILES) {
-      fecha.setDate(fecha.getDate() + 1);
-      const diaSemana = fecha.getDay(); // 0 = Domingo, 6 = Sábado
-      if (diaSemana !== 0 && diaSemana !== 6) {
-        diasHabilesSumados++;
-      }
-    }
-
-    fecha.setHours(23, 59, 59, 999);
-    return fecha;
-  }
-
-  static validarFechaRecogida(fechaRecogida: Date, ahora: Date = new Date()): Date {
+  static validarFechaRecogida(
+    fechaRecogida: Date,
+    sede: HorarioSede,
+    ahora: Date = new Date(),
+  ): Date {
     if (Number.isNaN(fechaRecogida.getTime())) {
-      throw new BadRequestException('La fecha de recogida no es válida');
+      throw new BadRequestException('La fecha y hora de recogida no son válidas');
     }
 
-    const inicioHoy = new Date(ahora);
-    inicioHoy.setHours(0, 0, 0, 0);
-
-    if (fechaRecogida < inicioHoy) {
+    if (fechaRecogida.getTime() < ahora.getTime() - 60_000) {
       throw new BadRequestException(
-        'La fecha de recogida no puede ser anterior al día de hoy',
+        'La fecha y hora de recogida no pueden ser anteriores al momento actual',
       );
     }
 
-    const maxPermitida = this.calcularFechaMaxima5DiasHabiles(ahora);
-    if (fechaRecogida > maxPermitida) {
+    const partes = obtenerPartesColombia(fechaRecogida);
+    if (partes.weekday === 'Sat' || partes.weekday === 'Sun') {
       throw new BadRequestException(
-        'La fecha de recogida no puede superar los 5 días hábiles a partir de hoy',
+        'Las reservas solo se permiten en días hábiles, de lunes a viernes',
       );
     }
 
-    // El plazo límite vence al cierre del día seleccionado (23:59:59)
-    const fechaLimite = new Date(fechaRecogida);
-    fechaLimite.setHours(23, 59, 59, 999);
-    return fechaLimite;
+    if (esFestivoColombia(fechaRecogida)) {
+      throw new BadRequestException(
+        'No se permiten reservas en días festivos nacionales en Colombia',
+      );
+    }
+
+    const minutosReserva = partes.hour * 60 + partes.minute;
+    const minutosApertura = horaAMinutos(sede.horaApertura);
+    const minutosCierre = horaAMinutos(sede.horaCierre);
+
+    if (minutosReserva < minutosApertura || minutosReserva > minutosCierre) {
+      throw new BadRequestException(
+        `La sede ${sede.nombre} atiende de lunes a viernes de ${formatearHoraColombia(
+          sede.horaApertura,
+        )} a ${formatearHoraColombia(sede.horaCierre)}`,
+      );
+    }
+
+    const horaCierreNum = Math.floor(minutosCierre / 60);
+    const minCierreNum = minutosCierre % 60;
+    return crearFechaColombia(
+      partes.year,
+      partes.month,
+      partes.day,
+      horaCierreNum,
+      minCierreNum,
+    );
   }
 
   static validarPuedeSolicitarProrroga(reserva: {

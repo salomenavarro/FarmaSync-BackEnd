@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from 'src/shared/database/prisma.service';
+import { formatearFechaHoraColombia } from 'src/shared/utils/colombia-time.util';
 import { NotificationsService } from '../../../notifications/application/services/notifications.service';
 import { ReservationRules } from '../../domain/entities/reservation-rules.entity';
 import { CreateReservationDto } from '../../presentation/http/dto/create-reservation.dto';
@@ -18,9 +19,6 @@ export class CreateReservationUseCase {
   ) {}
 
   async execute(userId: number, dto: CreateReservationDto) {
-    const fechaRecogidaDate = new Date(dto.fechaRecogida);
-    const fechaLimite = ReservationRules.validarFechaRecogida(fechaRecogidaDate);
-
     // 1. Validar límite máximo de 5 reservas activas simultáneas por cuenta
     const activasCount = await this.prisma.reserva.count({
       where: {
@@ -79,8 +77,40 @@ export class CreateReservationUseCase {
       throw new NotFoundException('El medicamento seleccionado no existe');
     }
 
-    // 4. Transacción atómica con bloqueo de fila (FOR UPDATE) en PostgreSQL
+    // 4. Validar día hábil (lunes a viernes) y horario de apertura/cierre de la sede
+    const fechaRecogidaDate = new Date(dto.fechaRecogida);
+    const fechaLimite = ReservationRules.validarFechaRecogida(
+      fechaRecogidaDate,
+      sede,
+    );
+
+    // 5. Transacción atómica con bloqueo de fila (FOR UPDATE) en PostgreSQL
     const reservaCreada = await this.prisma.$transaction(async (tx) => {
+      // Evitar reservas duplicadas en la misma sede, día y horario (ni del mismo usuario)
+      const choqueHorario = await tx.reserva.findFirst({
+        where: {
+          estado: 'PENDIENTE',
+          fechaRecogida: fechaRecogidaDate,
+          OR: [{ userId }, { sedeId: dto.sedeId }],
+        },
+        include: {
+          sede: { select: { nombre: true } },
+          medicamento: { select: { nombreGenerico: true } },
+        },
+      });
+
+      if (choqueHorario) {
+        if (choqueHorario.userId === userId) {
+          throw new ConflictException(
+            `Ya tienes una reserva activa (${choqueHorario.codigoReserva} · ${choqueHorario.medicamento.nombreGenerico}) programada para el ${formatearFechaHoraColombia(fechaRecogidaDate)}. Elige otro horario u otro día hábil.`,
+          );
+        }
+
+        throw new ConflictException(
+          `El horario ${formatearFechaHoraColombia(fechaRecogidaDate)} ya está ocupado en ${choqueHorario.sede.nombre}. Selecciona otra franja horaria.`,
+        );
+      }
+
       const rows = await tx.$queryRaw<Array<{ id: number; cantidad: number }>>`
         SELECT id, cantidad
         FROM inventario_sedes
@@ -106,6 +136,8 @@ export class CreateReservationUseCase {
                 ciudad: true,
                 zona: true,
                 direccion: true,
+                horaApertura: true,
+                horaCierre: true,
               },
             },
           },
@@ -121,13 +153,11 @@ export class CreateReservationUseCase {
         });
       }
 
-      // Descontar 1 unidad de forma atómica
       await tx.inventarioSede.update({
         where: { id: inventario.id },
         data: { cantidad: { decrement: 1 } },
       });
 
-      // Generar código alfanumérico único FS-XXXX
       let codigoReserva = ReservationRules.generarCodigoUnico();
       let existeCodigo = await tx.reserva.findUnique({
         where: { codigoReserva },
@@ -169,6 +199,8 @@ export class CreateReservationUseCase {
               ciudad: true,
               zona: true,
               direccion: true,
+              horaApertura: true,
+              horaCierre: true,
             },
           },
           medicamento: {
@@ -201,7 +233,7 @@ export class CreateReservationUseCase {
       categoria: 'RESERVA',
       prioridad: 'INFORMATIVA',
       titulo: `Reserva ${reservaCreada.codigoReserva} confirmada`,
-      mensaje: `Tu reserva de ${reservaCreada.medicamento.nombreGenerico} en ${reservaCreada.sede.nombre} fue registrada. Plazo límite de recogida: ${reservaCreada.fechaLimite.toLocaleString('es-CO')}.`,
+      mensaje: `Tu reserva de ${reservaCreada.medicamento.nombreGenerico} en ${reservaCreada.sede.nombre} fue registrada el ${formatearFechaHoraColombia(reservaCreada.createdAt)}. Recogida programada: ${formatearFechaHoraColombia(reservaCreada.fechaRecogida)} (plazo máximo: ${formatearFechaHoraColombia(reservaCreada.fechaLimite)}).`,
       reservaId: reservaCreada.id,
       codigoReserva: reservaCreada.codigoReserva,
       medicamentoId: reservaCreada.medicamento.id,
