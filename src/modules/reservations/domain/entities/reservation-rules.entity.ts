@@ -98,9 +98,10 @@ export class ReservationRules {
     prorrogaSolicitada: boolean;
     fechaLimite: Date;
   }): Date {
-    if (reserva.estado !== 'PENDIENTE') {
+    const estadosProrrogables = ['PENDIENTE', 'LISTA_PARA_RETIRO'];
+    if (!estadosProrrogables.includes(reserva.estado)) {
       throw new BadRequestException(
-        'Solo se puede solicitar prórroga sobre reservas en estado PENDIENTE',
+        'Solo se puede solicitar prórroga sobre reservas en estado PENDIENTE o LISTA_PARA_RETIRO',
       );
     }
 
