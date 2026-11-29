@@ -16,7 +16,7 @@ export interface HorarioSede {
 export class ReservationRules {
   static readonly MAX_RESERVAS_ACTIVAS = 5;
   static readonly HORAS_PRORROGA = 24;
-  static readonly HORAS_MINIMAS_CANCELACION = 1;
+  static readonly HORAS_MINIMAS_CANCELACION = 2;
 
   static generarCodigoUnico(): string {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -128,19 +128,20 @@ export class ReservationRules {
     estado: string;
     fechaLimite: Date;
   }): void {
-    if (reserva.estado !== 'PENDIENTE') {
+    const estadosCancelables = ['PENDIENTE', 'LISTA_PARA_RETIRO'];
+    if (!estadosCancelables.includes(reserva.estado)) {
       throw new BadRequestException(
-        'Solo se pueden cancelar reservas en estado PENDIENTE',
+        'Solo se pueden cancelar reservas en estado PENDIENTE o LISTA_PARA_RETIRO',
       );
     }
 
     const ahora = new Date();
     const diferenciaMs = reserva.fechaLimite.getTime() - ahora.getTime();
-    const unaHoraMs = this.HORAS_MINIMAS_CANCELACION * 60 * 60 * 1000;
+    const dosHorasMs = this.HORAS_MINIMAS_CANCELACION * 60 * 60 * 1000;
 
-    if (diferenciaMs < unaHoraMs) {
+    if (diferenciaMs < dosHorasMs) {
       throw new BadRequestException(
-        'Solo puedes cancelar voluntariamente hasta 1 hora antes del vencimiento del plazo',
+        'Solo puedes cancelar voluntariamente hasta 2 horas antes del vencimiento del plazo',
       );
     }
   }
