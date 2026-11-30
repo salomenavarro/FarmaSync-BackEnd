@@ -8,25 +8,31 @@ import {
 @Injectable()
 export class NodemailerService implements EmailServicePort {
   private readonly smtpPort = Number(process.env.SMTP_PORT) || 465;
+  private readonly frontendUrl =
+    process.env.FRONTEND_URL?.replace(/\/$/, "") ||
+    "https://farmasync-sand.vercel.app";
 
   private transporter = nodemailer.createTransport({
     host: process.env.SMTP_HOST || "smtp.gmail.com",
     port: this.smtpPort,
     secure: this.smtpPort === 465,
+    family: 4, // Evita intentos por IPv6 en Render
     auth: {
       user: process.env.SMTP_USER,
       pass: process.env.SMTP_PASS,
     },
+    connectionTimeout: 10000,
     tls: {
       rejectUnauthorized: false,
     },
-  });
+  } as nodemailer.TransportOptions);
 
   async sendRecoverPasswordEmail(to: string, token: string): Promise<void> {
-    const resetLink = `http://localhost:3000/reset-password?token=${token}`;
+    const resetLink = `${this.frontendUrl}/reset-password?token=${token}`;
+    const fromEmail = process.env.SMTP_FROM || process.env.SMTP_USER;
 
     await this.transporter.sendMail({
-      from: `"FarmaSync" <${process.env.SMTP_USER}>`,
+      from: `"FarmaSync" <${fromEmail}>`,
       to,
       subject: "Recuperación de contraseña - FarmaSync",
       text: `Hola. Has solicitado restablecer tu contraseña en FarmaSync.\n\nEste enlace expira en 15 minutos:\n${resetLink}\n\nSi no solicitaste este cambio, puedes ignorar este mensaje.`,
@@ -100,13 +106,14 @@ export class NodemailerService implements EmailServicePort {
       return;
     }
 
-    const panelUrl = "http://localhost:3000/notificaciones";
+    const panelUrl = `${this.frontendUrl}/notificaciones`;
+    const fromEmail = process.env.SMTP_FROM || process.env.SMTP_USER;
     const badgeReserva = payload.codigoReserva
       ? `<div style="display:inline-block;background-color:#e6f7f7;color:#007a7a;font-weight:700;font-size:13px;padding:6px 12px;border-radius:8px;margin-bottom:16px;">Reserva: ${payload.codigoReserva}</div>`
       : "";
 
     await this.transporter.sendMail({
-      from: `"FarmaSync" <${process.env.SMTP_USER}>`,
+      from: `"FarmaSync" <${fromEmail}>`,
       to: payload.to,
       subject: `${payload.titulo} - FarmaSync`,
       text: `Hola ${payload.nombreCompleto}.\n\n${payload.titulo}\n${payload.mensaje}\n\nConsulta tus notificaciones en: ${panelUrl}`,
