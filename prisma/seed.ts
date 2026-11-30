@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+﻿import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 
 const prisma = new PrismaClient();
@@ -40,6 +40,8 @@ async function main() {
       ciudad: 'Bello',
       zona: 'Centro',
       direccion: 'Calle 50 # 49-20, Bello, Antioquia',
+      horaApertura: '07:00',
+      horaCierre: '16:30',
       latitud: 6.3373,
       longitud: -75.5579,
     },
@@ -53,6 +55,8 @@ async function main() {
       ciudad: 'Bello',
       zona: 'Norte',
       direccion: 'Diagonal 55 # 37-41, Bello, Antioquia',
+      horaApertura: '07:00',
+      horaCierre: '16:30',
       latitud: 6.3489,
       longitud: -75.5446,
     },
@@ -66,6 +70,8 @@ async function main() {
       ciudad: 'Medellín',
       zona: 'Sur',
       direccion: 'Carrera 43A # 11-50, Medellín, Antioquia',
+      horaApertura: '07:00',
+      horaCierre: '16:30',
       latitud: 6.2106,
       longitud: -75.5712,
     },
