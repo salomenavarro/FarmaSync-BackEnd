@@ -7,6 +7,7 @@ import {
 import { PrismaService } from 'src/shared/database/prisma.service';
 import { NotificationsService } from '../../../notifications/application/services/notifications.service';
 import { ReservationRules } from '../../domain/entities/reservation-rules.entity';
+import { crearFechaColombia, formatearFechaHoraColombia, obtenerPartesColombia } from 'src/shared/utils/colombia-time.util';
 
 @Injectable()
 export class ManageReservationUseCase {
@@ -67,9 +68,19 @@ export class ManageReservationUseCase {
     });
   }
 
-  async requestExtension(userId: number, reservaId: number) {
+  async getExtensionAvailability(userId: number, reservaId: number) {
     const reserva = await this.prisma.reserva.findUnique({
       where: { id: reservaId },
+      include: {
+        sede: {
+          select: {
+            id: true,
+            nombre: true,
+            horaApertura: true,
+            horaCierre: true,
+          },
+        },
+      },
     });
 
     if (!reserva) {
@@ -80,16 +91,166 @@ export class ManageReservationUseCase {
       throw new ForbiddenException('No tienes permiso sobre esta reserva');
     }
 
-    const nuevaFechaLimite = ReservationRules.validarPuedeSolicitarProrroga({
-      estado: reserva.estado,
-      prorrogaSolicitada: reserva.prorrogaSolicitada,
-      fechaLimite: reserva.fechaLimite,
+    const ahora = new Date();
+    const estadosProrrogables = ['PENDIENTE', 'LISTA_PARA_RETIRO'];
+    if (!estadosProrrogables.includes(reserva.estado)) {
+      throw new BadRequestException(
+        'Solo se puede solicitar prórroga sobre reservas en estado PENDIENTE o LISTA_PARA_RETIRO',
+      );
+    }
+
+    if (reserva.prorrogaSolicitada) {
+      throw new BadRequestException(
+        'Ya utilizaste la prórroga única para esta reserva',
+      );
+    }
+
+    if (ahora > reserva.fechaLimite) {
+      throw new BadRequestException(
+        'La reserva ya superó su fecha límite y no admite prórroga',
+      );
+    }
+
+    const base =
+      reserva.fechaRecogida.getTime() >= ahora.getTime()
+        ? reserva.fechaRecogida
+        : ahora;
+    const siguienteDia = ReservationRules.obtenerSiguienteDiaHabilColombia(base);
+
+    const inicioDia = crearFechaColombia(
+      siguienteDia.year,
+      siguienteDia.month,
+      siguienteDia.day,
+      0,
+      0,
+    );
+    const finDia = crearFechaColombia(
+      siguienteDia.year,
+      siguienteDia.month,
+      siguienteDia.day,
+      23,
+      59,
+    );
+
+    const reservasOcupadas = await this.prisma.reserva.findMany({
+      where: {
+        id: { not: reserva.id },
+        estado: { in: ['PENDIENTE', 'LISTA_PARA_RETIRO'] },
+        fechaRecogida: { gte: inicioDia, lte: finDia },
+        OR: [{ sedeId: reserva.sedeId }, { userId }],
+      },
+      select: { fechaRecogida: true },
     });
+
+    const horasOcupadas = new Set(
+      reservasOcupadas.map((r) => {
+        const p = obtenerPartesColombia(r.fechaRecogida);
+        return `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`;
+      }),
+    );
+
+    const todasLasFranjas = ReservationRules.generarFranjasSede(reserva.sede, 30);
+    const franjas = todasLasFranjas.map((f) => {
+      const [hh, mm] = f.value.split(':').map(Number);
+      const fechaSlot = crearFechaColombia(
+        siguienteDia.year,
+        siguienteDia.month,
+        siguienteDia.day,
+        hh,
+        mm,
+      );
+      const disponible =
+        !horasOcupadas.has(f.value) && fechaSlot.getTime() > ahora.getTime();
+      return {
+        value: f.value,
+        label: f.label,
+        disponible,
+      };
+    });
+
+    const fechaSiguienteTexto = new Intl.DateTimeFormat('es-CO', {
+      timeZone: 'America/Bogota',
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    }).format(
+      crearFechaColombia(
+        siguienteDia.year,
+        siguienteDia.month,
+        siguienteDia.day,
+        12,
+        0,
+      ),
+    );
+
+    return {
+      fechaSiguienteIso: siguienteDia.isoDate,
+      fechaSiguienteTexto,
+      sedeNombre: reserva.sede.nombre,
+      franjas,
+      hayDisponibilidad: franjas.some((f) => f.disponible),
+    };
+  }
+
+  async requestExtension(
+    userId: number,
+    reservaId: number,
+    horaRecogida: string,
+  ) {
+    const disponibilidad = await this.getExtensionAvailability(userId, reservaId);
+
+    if (!disponibilidad.hayDisponibilidad) {
+      throw new BadRequestException(
+        'No hay horarios disponibles para el día siguiente en esta sede. No es posible solicitar prórroga.',
+      );
+    }
+
+    const slotSeleccionado = disponibilidad.franjas.find(
+      (f) => f.value === horaRecogida,
+    );
+
+    if (!slotSeleccionado || !slotSeleccionado.disponible) {
+      throw new BadRequestException(
+        'La hora seleccionada ya está reservada o no está disponible. Elige otra franja libre.',
+      );
+    }
+
+    const reserva = await this.prisma.reserva.findUnique({
+      where: { id: reservaId },
+      include: {
+        sede: {
+          select: {
+            id: true,
+            nombre: true,
+            direccion: true,
+            horaApertura: true,
+            horaCierre: true,
+          },
+        },
+      },
+    });
+
+    if (!reserva) {
+      throw new NotFoundException(`Reserva con ID ${reservaId} no encontrada`);
+    }
+
+    const nuevaFecha = ReservationRules.validarPuedeSolicitarProrroga(
+      {
+        estado: reserva.estado,
+        prorrogaSolicitada: reserva.prorrogaSolicitada,
+        fechaRecogida: reserva.fechaRecogida,
+        fechaLimite: reserva.fechaLimite,
+      },
+      horaRecogida,
+      reserva.sede,
+    );
 
     const actualizada = await this.prisma.reserva.update({
       where: { id: reservaId },
       data: {
-        fechaLimite: nuevaFechaLimite,
+        fechaRecogida: nuevaFecha,
+        fechaLimite: nuevaFecha,
         prorrogaSolicitada: true,
         recordatorio24hEnviado: false,
         recordatorio2hEnviado: false,
@@ -107,8 +268,8 @@ export class ManageReservationUseCase {
       tipo: 'PRORROGA',
       categoria: 'RESERVA',
       prioridad: 'INFORMATIVA',
-      titulo: `Prórroga de 24 h aplicada a ${actualizada.codigoReserva}`,
-      mensaje: `Se extendió el plazo de recogida para ${actualizada.medicamento.nombreGenerico} en ${actualizada.sede.nombre}. Nueva fecha límite: ${actualizada.fechaLimite.toLocaleString('es-CO')}.`,
+      titulo: `Prórroga aplicada a ${actualizada.codigoReserva}`,
+      mensaje: `Se reprogramó la recogida de ${actualizada.medicamento.nombreGenerico} en ${actualizada.sede.nombre} para el ${formatearFechaHoraColombia(actualizada.fechaLimite)} (nueva fecha límite).`,
       reservaId: actualizada.id,
       codigoReserva: actualizada.codigoReserva,
       medicamentoId: actualizada.medicamento.id,

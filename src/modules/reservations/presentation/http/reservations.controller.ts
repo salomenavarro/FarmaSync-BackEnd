@@ -19,6 +19,7 @@ import { ExpireReservationsCron } from '../../application/jobs/expire-reservatio
 import { CreateReservationDto } from './dto/create-reservation.dto';
 import { AlistarReservaDto } from './dto/alistar-reserva.dto';
 import { RechazarReservaDto } from './dto/rechazar-reserva.dto';
+import { SolicitarProrrogaDto } from './dto/solicitar-prorroga.dto';
 
 @Controller('reservations')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -56,13 +57,27 @@ export class ReservationsController {
     return this.manageReservationUseCase.findByCodeForPharmacy(codigoReserva);
   }
 
+  @Get(':id/prorroga/disponibilidad')
+  @Roles('PACIENTE', 'FARMACEUTICO', 'ADMINISTRADOR_EPS')
+  getExtensionAvailability(
+    @Req() req: any,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.manageReservationUseCase.getExtensionAvailability(req.userId, id);
+  }
+
   @Patch(':id/prorroga')
   @Roles('PACIENTE', 'FARMACEUTICO', 'ADMINISTRADOR_EPS')
   requestExtension(
     @Req() req: any,
     @Param('id', ParseIntPipe) id: number,
+    @Body() dto: SolicitarProrrogaDto,
   ) {
-    return this.manageReservationUseCase.requestExtension(req.userId, id);
+    return this.manageReservationUseCase.requestExtension(
+      req.userId,
+      id,
+      dto.horaRecogida,
+    );
   }
 
   @Patch(':id/cancelar')
