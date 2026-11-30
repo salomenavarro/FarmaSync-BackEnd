@@ -15,7 +15,6 @@ export interface HorarioSede {
 
 export class ReservationRules {
   static readonly MAX_RESERVAS_ACTIVAS = 5;
-  static readonly HORAS_PRORROGA = 24;
   static readonly HORAS_MINIMAS_CANCELACION = 2;
 
   static generarCodigoUnico(): string {
@@ -82,22 +81,66 @@ export class ReservationRules {
       );
     }
 
-    const horaCierreNum = Math.floor(minutosCierre / 60);
-    const minCierreNum = minutosCierre % 60;
-    return crearFechaColombia(
-      partes.year,
-      partes.month,
-      partes.day,
-      horaCierreNum,
-      minCierreNum,
+    // La fecha límite inicial es exactamente el día y la hora elegida para recoger
+    return new Date(fechaRecogida.getTime());
+  }
+
+  static obtenerSiguienteDiaHabilColombia(fechaBase: Date): {
+    year: number;
+    month: number;
+    day: number;
+    isoDate: string;
+  } {
+    const partes = obtenerPartesColombia(fechaBase);
+    let cursor = crearFechaColombia(partes.year, partes.month, partes.day, 12, 0);
+
+    for (let i = 0; i < 30; i++) {
+      cursor = new Date(cursor.getTime() + 86_400_000);
+      const p = obtenerPartesColombia(cursor);
+      const esFinDeSemana = p.weekday === 'Sat' || p.weekday === 'Sun';
+      if (!esFinDeSemana && !esFestivoColombia(cursor)) {
+        const isoDate = `${String(p.year).padStart(4, '0')}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+        return { year: p.year, month: p.month, day: p.day, isoDate };
+      }
+    }
+
+    throw new BadRequestException(
+      'No fue posible determinar el siguiente día hábil disponible',
     );
   }
 
-  static validarPuedeSolicitarProrroga(reserva: {
-    estado: string;
-    prorrogaSolicitada: boolean;
-    fechaLimite: Date;
-  }): Date {
+  static generarFranjasSede(
+    sede: HorarioSede,
+    intervaloMinutos = 30,
+  ): Array<{ value: string; label: string }> {
+    const inicio = horaAMinutos(sede.horaApertura);
+    const fin = horaAMinutos(sede.horaCierre);
+    const franjas: Array<{ value: string; label: string }> = [];
+
+    for (let mins = inicio; mins <= fin; mins += intervaloMinutos) {
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      const value = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+      franjas.push({
+        value,
+        label: formatearHoraColombia(value),
+      });
+    }
+
+    return franjas;
+  }
+
+  static validarPuedeSolicitarProrroga(
+    reserva: {
+      estado: string;
+      prorrogaSolicitada: boolean;
+      fechaRecogida: Date;
+      fechaLimite: Date;
+    },
+    horaElegida: string,
+    sede: HorarioSede,
+    ahora: Date = new Date(),
+  ): Date {
     const estadosProrrogables = ['PENDIENTE', 'LISTA_PARA_RETIRO'];
     if (!estadosProrrogables.includes(reserva.estado)) {
       throw new BadRequestException(
@@ -107,22 +150,51 @@ export class ReservationRules {
 
     if (reserva.prorrogaSolicitada) {
       throw new BadRequestException(
-        'Ya utilizaste la prórroga única de 24 horas para esta reserva',
+        'Ya utilizaste la prórroga única para esta reserva',
       );
     }
 
-    const ahora = new Date();
     if (ahora > reserva.fechaLimite) {
       throw new BadRequestException(
         'La reserva ya superó su fecha límite y no admite prórroga',
       );
     }
 
-    const nuevaFechaLimite = new Date(reserva.fechaLimite);
-    nuevaFechaLimite.setHours(
-      nuevaFechaLimite.getHours() + this.HORAS_PRORROGA,
+    const base =
+      reserva.fechaRecogida.getTime() >= ahora.getTime()
+        ? reserva.fechaRecogida
+        : ahora;
+    const siguienteDia = this.obtenerSiguienteDiaHabilColombia(base);
+
+    const minutosElegidos = horaAMinutos(horaElegida);
+    const minutosApertura = horaAMinutos(sede.horaApertura);
+    const minutosCierre = horaAMinutos(sede.horaCierre);
+
+    if (minutosElegidos < minutosApertura || minutosElegidos > minutosCierre) {
+      throw new BadRequestException(
+        `La hora debe estar dentro del horario de ${sede.nombre} (${formatearHoraColombia(
+          sede.horaApertura,
+        )} a ${formatearHoraColombia(sede.horaCierre)})`,
+      );
+    }
+
+    const horaNum = Math.floor(minutosElegidos / 60);
+    const minNum = minutosElegidos % 60;
+    const nuevaFecha = crearFechaColombia(
+      siguienteDia.year,
+      siguienteDia.month,
+      siguienteDia.day,
+      horaNum,
+      minNum,
     );
-    return nuevaFechaLimite;
+
+    if (nuevaFecha.getTime() <= ahora.getTime()) {
+      throw new BadRequestException(
+        'La hora seleccionada para la prórroga debe ser posterior al momento actual',
+      );
+    }
+
+    return nuevaFecha;
   }
 
   static validarPuedeCancelar(reserva: {

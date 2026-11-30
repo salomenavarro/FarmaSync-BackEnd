@@ -23,7 +23,7 @@ export class CreateReservationUseCase {
     const activasCount = await this.prisma.reserva.count({
       where: {
         userId,
-        estado: 'PENDIENTE',
+        estado: { in: ['PENDIENTE', 'LISTA_PARA_RETIRO'] },
       },
     });
 
@@ -89,7 +89,7 @@ export class CreateReservationUseCase {
       // Evitar reservas duplicadas en la misma sede, día y horario (ni del mismo usuario)
       const choqueHorario = await tx.reserva.findFirst({
         where: {
-          estado: 'PENDIENTE',
+          estado: { in: ['PENDIENTE', 'LISTA_PARA_RETIRO'] },
           fechaRecogida: fechaRecogidaDate,
           OR: [{ userId }, { sedeId: dto.sedeId }],
         },
