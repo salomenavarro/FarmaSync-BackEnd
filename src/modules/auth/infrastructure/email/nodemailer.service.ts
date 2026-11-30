@@ -7,10 +7,12 @@ import {
 
 @Injectable()
 export class NodemailerService implements EmailServicePort {
+  private readonly smtpPort = Number(process.env.SMTP_PORT) || 465;
+
   private transporter = nodemailer.createTransport({
     host: process.env.SMTP_HOST || "smtp.gmail.com",
-    port: Number(process.env.SMTP_PORT) || 465,
-    secure: Number(process.env.SMTP_PORT) === 465,
+    port: this.smtpPort,
+    secure: this.smtpPort === 465,
     auth: {
       user: process.env.SMTP_USER,
       pass: process.env.SMTP_PASS,
