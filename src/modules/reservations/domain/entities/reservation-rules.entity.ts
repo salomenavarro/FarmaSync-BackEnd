@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import {
   crearFechaColombia,
   esFestivoColombia,
@@ -26,8 +27,13 @@ export class ReservationRules {
     return `FS-${sufijo}`;
   }
 
+  static generarTokenQrUnico(): string {
+    return randomUUID();
+  }
+
   static generarPayloadQr(data: {
     codigoReserva: string;
+    tokenUnico: string;
     documentoBeneficiario: string;
     sedeId: number;
     medicamentoId: number;
@@ -35,12 +41,13 @@ export class ReservationRules {
     return JSON.stringify({
       app: 'FarmaSync',
       codigo: data.codigoReserva,
+      token: data.tokenUnico,
       doc: data.documentoBeneficiario,
       sedeId: data.sedeId,
       medId: data.medicamentoId,
     });
   }
-
+  
   static validarFechaRecogida(
     fechaRecogida: Date,
     sede: HorarioSede,
