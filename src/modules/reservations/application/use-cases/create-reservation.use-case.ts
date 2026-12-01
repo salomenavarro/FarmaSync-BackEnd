@@ -170,8 +170,10 @@ export class CreateReservationUseCase {
         });
       }
 
+     const tokenUnico = ReservationRules.generarTokenQrUnico();
       const codigoQr = ReservationRules.generarPayloadQr({
         codigoReserva,
+        tokenUnico,
         documentoBeneficiario,
         sedeId: dto.sedeId,
         medicamentoId: dto.medicamentoId,

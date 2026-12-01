@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ForbiddenException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -521,6 +522,114 @@ export class ManageReservationUseCase {
         entregadoPor: { select: { id: true, nombreCompleto: true } },
       },
     });
+  }
+  async validateAndConsumeQr(rawQrData: string, farmaceuticoId: number) {
+    let parsed: { app?: string; codigo?: string; token?: string };
+
+    try {
+      parsed =
+        typeof rawQrData === 'string' ? JSON.parse(rawQrData.trim()) : rawQrData;
+    } catch {
+      throw new BadRequestException(
+        'El código QR escaneado no tiene un formato JSON válido de FarmaSync',
+      );
+    }
+
+    if (parsed?.app !== 'FarmaSync' || !parsed?.codigo || !parsed?.token) {
+      throw new BadRequestException(
+        'Código QR incompleto, alterado o no pertenece a FarmaSync',
+      );
+    }
+
+    const limpio = parsed.codigo.trim().toUpperCase();
+    const reserva = await this.prisma.reserva.findUnique({
+      where: { codigoReserva: limpio },
+      include: {
+        user: { select: { id: true, nombreCompleto: true, numeroDocumento: true } },
+        dependiente: {
+          select: { id: true, nombres: true, apellidos: true, numeroDocumento: true },
+        },
+        medicamento: true,
+        sede: true,
+      },
+    });
+
+    if (!reserva) {
+      throw new NotFoundException(`No existe ninguna reserva con el código ${limpio}`);
+    }
+
+    // Verificar que el payload del QR coincida exactamente con el almacenado en BD
+    let storedPayload: { token?: string } = {};
+    try {
+      storedPayload = JSON.parse(reserva.codigoQr);
+    } catch {
+      storedPayload = {};
+    }
+
+    if (!storedPayload.token || storedPayload.token !== parsed.token) {
+      throw new ForbiddenException(
+        'El token de seguridad del código QR no coincide o es inválido',
+      );
+    }
+
+    if (reserva.qrUsadoAt || reserva.estado === 'ENTREGADA') {
+      throw new ConflictException(
+        `Este código QR ya fue utilizado el ${
+          reserva.qrUsadoAt ? formatearFechaHoraColombia(reserva.qrUsadoAt) : 'momento de la entrega'
+        } y no puede volver a canjearse`,
+      );
+    }
+
+    if (
+      reserva.estado !== 'PENDIENTE' &&
+      reserva.estado !== 'LISTA_PARA_RETIRO'
+    ) {
+      throw new BadRequestException(
+        `La reserva ${reserva.codigoReserva} no puede entregarse porque está en estado ${reserva.estado}`,
+      );
+    }
+
+    if (new Date() > reserva.fechaLimite) {
+      throw new BadRequestException(
+        `La reserva ${reserva.codigoReserva} ya se encuentra vencida`,
+      );
+    }
+
+    const ahora = new Date();
+
+    // Actualización atómica: garantiza que el QR solo pueda quemarse una única vez
+    const resultado = await this.prisma.reserva.updateMany({
+      where: {
+        id: reserva.id,
+        qrUsadoAt: null,
+        estado: { in: ['PENDIENTE', 'LISTA_PARA_RETIRO'] },
+      },
+      data: {
+        qrUsadoAt: ahora,
+        estado: 'ENTREGADA',
+        entregadoAt: ahora,
+        entregadoPorId: farmaceuticoId,
+        alistadoAt: reserva.alistadoAt ?? ahora,
+        alistadoPorId: reserva.alistadoPorId ?? farmaceuticoId,
+        metodoAlistamiento: reserva.metodoAlistamiento ?? 'QR_UNICO',
+      },
+    });
+
+    if (resultado.count === 0) {
+      throw new ConflictException(
+        'Este código QR acaba de ser canjeado en otra ventanilla',
+      );
+    }
+
+    return {
+      mensaje: 'Entrega validada exitosamente. Código QR invalidado de forma permanente.',
+      codigoReserva: reserva.codigoReserva,
+      qrUsadoAt: ahora,
+      medicamento: reserva.medicamento,
+      sede: reserva.sede,
+      paciente: reserva.user,
+      dependiente: reserva.dependiente,
+    };
   }
 
   async rejectByPharmacy(
