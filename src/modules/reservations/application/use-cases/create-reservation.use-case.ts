@@ -36,11 +36,47 @@ export class CreateReservationUseCase {
     // 2. Validar titular y beneficiario (si aplica Plan Familiar)
     const titular = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, numeroDocumento: true, nombreCompleto: true },
+      select: {
+        id: true,
+        nombreCompleto: true,
+        numeroDocumento: true,
+        correo: true,
+        telefono: true,
+        pendingProfileData: true,
+        profileVerificationExpiresAt: true,
+      },
     });
 
     if (!titular) {
       throw new NotFoundException('Usuario titular no encontrado');
+    }
+
+    const tieneCambioSinVerificar = Boolean(
+      titular.pendingProfileData &&
+        titular.profileVerificationExpiresAt &&
+        titular.profileVerificationExpiresAt > new Date(),
+    );
+
+    if (tieneCambioSinVerificar) {
+      throw new BadRequestException(
+        'Tienes una actualización de datos pendiente por verificar. Revisa tu correo y haz clic en el enlace de confirmación antes de solicitar medicamentos.',
+      );
+    }
+
+    const nombreOk = Boolean(titular.nombreCompleto && titular.nombreCompleto.trim().length >= 3);
+    const docOk =
+      Boolean(titular.numeroDocumento) &&
+      !titular.numeroDocumento.startsWith('GOO-') &&
+      /^\d{6,12}$/.test(titular.numeroDocumento.trim());
+    const telOk =
+      Boolean(titular.telefono) &&
+      /^\d{7,15}$/.test((titular.telefono ?? '').replace(/\s+/g, ''));
+    const correoOk = Boolean(titular.correo && titular.correo.includes('@'));
+
+    if (!nombreOk || !docOk || !telOk || !correoOk) {
+      throw new BadRequestException(
+        'Necesitas llenar y verificar tus datos obligatorios en "Mi perfil" (nombre completo, documento de identidad válido, teléfono y correo electrónico) para poder pedir medicamentos.',
+      );
     }
 
     let documentoBeneficiario = titular.numeroDocumento;
