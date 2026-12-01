@@ -34,6 +34,10 @@ model User {
   failedLoginAttempts Int       @default(0) @map("intentos_fallidos")
   lockedUntil         DateTime? @map("bloqueado_hasta")
 
+  pendingProfileData           Json?     @map("datos_perfil_pendientes")
+  profileVerificationToken     String?   @unique @map("token_verificacion_perfil")
+  profileVerificationExpiresAt DateTime? @map("expira_verificacion_perfil")
+
   activo              Boolean   @default(true)
   createdAt           DateTime  @default(now()) @map("creado_en")
   updatedAt           DateTime  @updatedAt @map("actualizado_en")

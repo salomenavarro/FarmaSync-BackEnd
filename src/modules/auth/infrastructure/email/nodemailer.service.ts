@@ -16,7 +16,7 @@ export class NodemailerService implements EmailServicePort {
     host: process.env.SMTP_HOST || "smtp.gmail.com",
     port: this.smtpPort,
     secure: this.smtpPort === 465,
-    family: 4, // Evita intentos por IPv6 en Render
+    family: 4,
     auth: {
       user: process.env.SMTP_USER,
       pass: process.env.SMTP_PASS,
@@ -141,6 +141,75 @@ export class NodemailerService implements EmailServicePort {
                       <a href="${panelUrl}" target="_blank" style="background-color:#00A8A8;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:10px;font-weight:700;font-size:13px;display:inline-block;">
                         Ver en FarmaSync
                       </a>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          </table>
+        </body>
+        </html>
+      `,
+    });
+  }
+
+  async sendProfileVerificationEmail(
+    to: string,
+    nombreCompleto: string,
+    token: string,
+    resumenCambios: string[],
+  ): Promise<void> {
+    if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
+      return;
+    }
+
+    const verifyLink = `${this.frontendUrl}/verificar-perfil?token=${token}`;
+    const fromEmail = process.env.SMTP_FROM || process.env.SMTP_USER;
+    const listaHtml = resumenCambios
+      .map((item) => `<li style="margin-bottom:6px;color:#374151;">${item}</li>`)
+      .join("");
+
+    await this.transporter.sendMail({
+      from: `"FarmaSync" <${fromEmail}>`,
+      to,
+      subject: "Confirma la actualización de tus datos - FarmaSync",
+      text: `Hola ${nombreCompleto}.\n\nSolicitaste actualizar tus datos personales en FarmaSync:\n- ${resumenCambios.join("\n- ")}\n\nConfirma estos cambios haciendo clic en el siguiente enlace (válido por 30 minutos):\n${verifyLink}`,
+      html: `
+        <!DOCTYPE html>
+        <html lang="es">
+        <head><meta charset="UTF-8"><title>Verificación de datos personales</title></head>
+        <body style="margin:0;padding:0;background-color:#f4f7f6;font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;">
+          <table border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color:#f4f7f6;padding:36px 10px;">
+            <tr>
+              <td align="center">
+                <table border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width:520px;background-color:#ffffff;border-radius:16px;border:1px solid #e2e8f0;overflow:hidden;">
+                  <tr>
+                    <td align="center" style="background-color:#0755D8;padding:24px 20px;">
+                      <h1 style="color:#ffffff;margin:0;font-size:24px;font-weight:800;">FarmaSync</h1>
+                      <p style="color:#dbeafe;margin:4px 0 0 0;font-size:12px;">Verificación de identidad y datos personales</p>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding:28px;">
+                      <p style="color:#4b5563;font-size:14px;margin:0 0 12px 0;">Hola, <strong>${nombreCompleto}</strong></p>
+                      <p style="color:#374151;font-size:14px;line-height:1.6;margin:0 0 16px 0;">
+                        Recibimos una solicitud para actualizar los datos de tu perfil en FarmaSync:
+                      </p>
+                      <ul style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px 24px;margin:0 0 22px 0;font-size:13px;">
+                        ${listaHtml}
+                      </ul>
+                      <table border="0" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom:20px;">
+                        <tr>
+                          <td align="center">
+                            <a href="${verifyLink}" target="_blank" style="background-color:#0755D8;color:#ffffff;text-decoration:none;padding:13px 26px;border-radius:10px;font-weight:700;font-size:14px;display:inline-block;">
+                              Verificar y guardar mis datos
+                            </a>
+                          </td>
+                        </tr>
+                      </table>
+                      <p style="color:#6b7280;font-size:12px;line-height:1.5;margin:0;">
+                        Este enlace expira en <strong>30 minutos</strong>. Si no realizaste este cambio, ignora este mensaje y tus datos actuales permanecerán intactos.
+                      </p>
                     </td>
                   </tr>
                 </table>

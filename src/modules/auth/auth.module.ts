@@ -57,6 +57,7 @@ import { RolesGuard } from './presentation/http/guards/roles.guard';
   SESSION_REPOSITORY,
   JwtAuthGuard,
   RolesGuard,
+    EMAIL_SERVICE,
   ],
 })
 export class AuthModule {}
