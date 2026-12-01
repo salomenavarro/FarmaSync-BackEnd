@@ -11,4 +11,10 @@ export interface NotificationEmailPayload {
 export interface EmailServicePort {
   sendRecoverPasswordEmail(to: string, token: string): Promise<void>;
   sendNotificationEmail(payload: NotificationEmailPayload): Promise<void>;
+  sendProfileVerificationEmail(
+    to: string,
+    nombreCompleto: string,
+    token: string,
+    resumenCambios: string[],
+  ): Promise<void>;
 }
