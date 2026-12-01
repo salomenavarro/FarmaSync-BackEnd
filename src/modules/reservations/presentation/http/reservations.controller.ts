@@ -114,6 +114,18 @@ export class ReservationsController {
       req.userId,
     );
   }
+  
+  @Post('farmacia/validar-qr')
+  @Roles('FARMACEUTICO', 'ADMINISTRADOR_EPS')
+  validateAndConsumeQr(
+    @Req() req: any,
+    @Body('qrData') qrData: string,
+  ) {
+    return this.manageReservationUseCase.validateAndConsumeQr(
+      qrData,
+      req.userId,
+    );
+  }
 
   @Patch('rechazar/:codigoReserva')
   @Roles('FARMACEUTICO', 'ADMINISTRADOR_EPS')
